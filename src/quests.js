@@ -55,8 +55,117 @@
   ];
   const PHASE = { 1: "ช่วงที่ 1: เริ่มเกม → Falkner", 2: "ช่วงที่ 2: Proton → Bugsy → Whitney", 3: "ช่วงที่ 3: Burned Tower → Morty", 4: "ช่วงที่ 4: Chuck → Jasmine → Pryce", 5: "ช่วงที่ 5: หอวิทยุ → Clair" };
 
+  // ---------- move plan (same as the play-plan doc), by evolution line and level band ----------
+  // a | b in a list = either is fine
+  const PLAN = [
+    { line: [158, 159, 160], bands: [
+      [5, 17, ["Water Gun", "Bite", "Scary Face", "Scratch"]],
+      [18, 29, ["Water Gun", "Bite", "Ice Fang", "Aqua Jet"]],
+      [30, 41, ["Crunch", "Ice Fang", "Aqua Jet", "Surf|Water Gun"]],
+      [42, 100, ["Waterfall|Surf", "Crunch", "Ice Fang|Ice Punch", "Aqua Jet"]]] },
+    { line: [58, 59], bands: [
+      [1, 11, ["Ember", "Howl", "Bite", "Leer"]],
+      [12, 23, ["Flame Wheel", "Bite", "Howl", "Agility"]],
+      [24, 39, ["Fire Fang", "Extreme Speed", "Crunch", "Howl"]],
+      [40, 100, ["Flare Blitz|Fire Fang", "Extreme Speed", "Play Rough", "Crunch"]]] },
+    { line: [231, 232], bands: [
+      [1, 14, ["Tackle", "Defense Curl", "Rollout", "Flail"]],
+      [15, 24, ["Bulldoze", "Rollout", "Defense Curl", "Endure"]],
+      [25, 42, ["Stomping Tantrum|Bulldoze", "Knock Off", "Fire Fang", "Thunder Fang"]],
+      [43, 100, ["Earthquake", "Knock Off", "Fire Fang", "Thunder Fang"]]] },
+    { line: [280, 281, 282], bands: [
+      [1, 11, ["Disarming Voice", "Confusion", "Hypnosis", "Growl"]],
+      [12, 29, ["Psybeam|Confusion", "Draining Kiss", "Disarming Voice", "Hypnosis"]],
+      [30, 41, ["Dazzling Gleam", "Psybeam", "Mystical Fire", "Shadow Ball"]],
+      [42, 100, ["Psychic", "Moonblast", "Mystical Fire", "Calm Mind"]]] },
+    { line: [179, 180, 181], bands: [
+      [1, 14, ["Thunder Shock", "Thunder Wave", "Tackle", "Cotton Spore"]],
+      [15, 29, ["Electro Ball|Thunder Shock", "Thunder Wave", "Cotton Spore", "Take Down"]],
+      [30, 39, ["Thunder Punch", "Electro Ball", "Dragon Pulse", "Thunder Wave"]],
+      [40, 100, ["Discharge", "Dragon Pulse", "Power Gem", "Thunder Wave"]]] },
+    { line: [246, 247, 248], bands: [
+      [1, 14, ["Rock Throw", "Bite", "Payback", "Leer"]],
+      [15, 26, ["Rock Slide", "Bite", "Stomping Tantrum", "Scary Face"]],
+      [27, 32, ["Rock Slide", "Crunch", "Stomping Tantrum", "Scary Face"]],
+      [33, 54, ["Stone Edge|Rock Slide", "Crunch", "Earthquake", "Iron Defense"]],
+      [55, 100, ["Stone Edge", "Crunch", "Earthquake", "Ice Fang"]]] },
+  ];
+  const TMS = { "Surf": "HM หลังชนะ Morty", "Waterfall": "HM ใน Ice Path", "Ice Punch": "TM Goldenrod Dept. ชั้น 5", "Shadow Ball": "TM จากยิม Morty",
+    "Calm Mind": "TM", "Thunder Punch": "TM Goldenrod Dept. ชั้น 5", "Fire Fang": "จำท่า (Move Relearner)", "Thunder Fang": "จำท่า (Move Relearner)" };
+  let LEARN = null;
+  const lineOf = sp => PLAN.find(p => p.line.includes(sp));
+  const bandAt = (p, lv) => p.bands.find(b => lv >= b[0] && lv <= b[1]) || p.bands[p.bands.length - 1];
+  const nextBand = (p, lv) => p.bands.find(b => b[0] > lv);
+  const slots = b => b[2].map(x => x.split("|"));
+  const inBand = (b, name) => !!b && slots(b).some(o => o.includes(name));
+  const learnOf = sp => (LEARN && LEARN[sp]) || [];
+
+  // what to do when `sp` (moves `cur`, level `lv`) is offered move `name`
+  function advise(m, name, lv, names) {
+    const a = B(), p = lineOf(m.species);
+    const cur = names || m.moves.map(id => id ? a.move(id) : null);
+    if (cur.includes(name)) return { ok: null, txt: "มีท่านี้อยู่แล้ว" };
+    if (cur.some(x => !x)) return { ok: true, txt: "ช่องยังว่าง เกมจะเรียนให้อัตโนมัติ", slot: cur.findIndex(x => !x) };
+    if (!p) return { ok: null, txt: "ตัวนี้ไม่อยู่ในแผน เลือกเองได้" };
+    const band = bandAt(p, lv), nb = nextBand(p, lv);
+    if (!inBand(band, name) && !inBand(nb, name)) return { ok: false, txt: "ไม่ต้องเรียน — เลือก \"ไม่เรียน\" / กด B" };
+    // forget the first slot that the plan does not need now or next
+    let k = cur.findIndex(x => !inBand(band, x) && !inBand(nb, x));
+    if (k < 0) k = cur.findIndex(x => !inBand(band, x));
+    if (k < 0) return { ok: false, txt: "ท่าที่มีครบตามแผนแล้ว — ไม่ต้องเรียน" };
+    return { ok: true, txt: `เรียน — ลืมช่อง ${k + 1} (${cur[k]})`, slot: k };
+  }
+  function teamHTML() {
+    const a = B(); if (!a) return "";
+    const party = a.party().filter(m => !m.egg);
+    if (!party.length) return `<div class="qnote">ยังไม่มีโปเกมอนในทีม</div>`;
+    let h = `<div class="qnote">ช่อง 1–4 เรียงเหมือนในเกม (ชื่อท่าในเกมเป็นภาษาไทย ให้ดูเลขช่องประกอบ) ✓ = ตรงแผน, ⚠ = ไม่อยู่ในแผนช่วงนี้</div>`;
+    for (const m of party) {
+      const p = lineOf(m.species), band = p && bandAt(p, m.level), nb = p && nextBand(p, m.level);
+      const cur = m.moves.map(id => id ? a.move(id) : null);
+      h += `<div class="tm"><div class="tmh"><b>${esc(a.species(m.species))}</b> Lv.${m.level}${p ? "" : ' <em>ไม่อยู่ในแผน</em>'}</div>`;
+      h += `<div class="tms">` + cur.map((x, i) => `<div class="${!x ? "e" : !p ? "" : inBand(band, x) || inBand(nb, x) ? "g" : "w"}"><i>${i + 1}</i>${x ? esc(x) + ` <small>PP ${m.pp[i]}</small>` : "—"}${x && p ? (inBand(band, x) || inBand(nb, x) ? " ✓" : " ⚠") : ""}</div>`).join("") + `</div>`;
+      if (p) {
+        h += `<div class="tmp">ควรมีช่วง Lv.${band[0]}–${band[1]}: ${band[2].map(x => esc(x.replace("|", " หรือ "))).join(", ")}</div>`;
+        const miss = slots(band).filter(o => !o.some(n => cur.includes(n))).map(o => o[0]);
+        for (const n of miss) {
+          const ls = learnOf(m.species).find(e => a.move(e[1]) === n);
+          const src = ls && ls[0] <= m.level ? "ดึงจาก Move Relearner ในหน้า Summary" : ls ? `เรียนเองที่ Lv.${ls[0]}` : (TMS[n] || "TM / สอนท่า");
+          h += `<div class="tmx">ยังไม่มี <b>${esc(n)}</b> — ${src}</div>`;
+        }
+      }
+      const up = learnOf(m.species).filter(e => e[0] > m.level).slice(0, 3);
+      if (up.length) {
+        h += `<div class="tmu">ท่าที่จะได้ต่อไป:</div>`;
+        const sim = cur.slice();                               // assume the advice before it was followed
+        for (const [lv, id] of up) {
+          const ad = advise(m, a.move(id), lv, sim);
+          if (ad.ok && ad.slot >= 0) sim[ad.slot] = a.move(id);
+          h += `<div class="tma ${ad.ok === true ? "y" : ad.ok === false ? "n" : ""}">Lv.${lv} <b>${esc(a.move(id))}</b> → ${esc(ad.txt)}</div>`;
+        }
+      }
+      h += `</div>`;
+    }
+    return h;
+  }
+  // when a Pokémon levels up onto a move it can learn, say right away whether to learn it and what to forget
+  const lastLv = {};
+  function levelWatch(party) {
+    const a = B();
+    for (const m of party) {
+      const prev = lastLv[m.pid]; lastLv[m.pid] = m.level;
+      if (prev === undefined || m.level <= prev) continue;
+      const news = learnOf(m.species).filter(e => e[0] > prev && e[0] <= m.level);
+      if (!news.length) continue;
+      const lines = news.map(([lv, id]) => { const ad = advise({ ...m, level: lv }, a.move(id), lv); return `${ad.ok === true ? "✅" : ad.ok === false ? "❌" : "ℹ️"} <b>${esc(a.move(id))}</b>: ${esc(ad.txt)}`; });
+      const t = document.getElementById("questToast");
+      t.innerHTML = `<b>📘 ${esc(a.species(m.species))} Lv.${m.level} จะเรียนท่าใหม่</b><br>${lines.join("<br>")}<br><span>แตะเพื่อปิด</span>`;
+      t.hidden = false; clearTimeout(toast.t);                 // stays until tapped: the game is asking right now
+    }
+  }
+
   const B = () => window.JVBot && window.JVBot.api;
-  let done = {}, key = null, open = false, timer = null, el = {};
+  let done = {}, key = null, open = false, timer = null, el = {}, tab = "quest", sig = "";
   const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } };
   const save = () => { try { if (key) localStorage.setItem(key, JSON.stringify(done)); } catch (e) {} };
 
@@ -72,6 +181,9 @@
     const flag = f => !!(a.u8(sb1 + FLAGS + (f >> 3)) & (1 << (f & 7)));
     const owned = n => !!(a.u8(sb1 + DEX_OWNED + ((n - 1) >> 3)) & (1 << ((n - 1) & 7)));
     const party = a.party().filter(m => !m.egg);
+    try { levelWatch(party); } catch (e) {}
+    const nsig = party.map(m => m.species + ":" + m.level + ":" + m.moves.join(".") + ":" + m.pp.join(".")).join("|");
+    const changed = nsig !== sig; sig = nsig;
     const w = a.where(), maps = a.maps(), idx = a.mapIdx();
     const here = w && maps && idx ? (maps[idx[w.g * 256 + w.m]] || {}).n : null;
     const met = c =>
@@ -85,7 +197,7 @@
     const fresh = [];
     Q.forEach((q, i) => { if (!done[i] && !q.c.manual && met(q.c)) { done[i] = Date.now(); fresh.push(i); } });
     if (fresh.length) { save(); fresh.forEach(i => toast(i)); }
-    return true;
+    return changed || fresh.length > 0;
   }
   const current = () => Q.findIndex((q, i) => !done[i] && !q.opt);
 
@@ -104,8 +216,13 @@
     el.pill.textContent = `📜 ${ok}/${total}`;
     if (!open) return;
     const cur = current();
-    let html = `<h4>เควส: แผนสาย Totodile <button class="x" id="questX">✕</button></h4>
-      <div class="qbar"><i style="width:${Math.round(ok * 100 / total)}%"></i></div>
+    let html = `<h4><span class="qtabs"><button data-tab="quest" class="${tab === "quest" ? "on" : ""}">เควส ${ok}/${total}</button><button data-tab="team" class="${tab === "team" ? "on" : ""}">ทีม/ท่า</button></span> <button class="x" id="questX">✕</button></h4>`;
+    if (tab === "team") {
+      el.panel.innerHTML = html + teamHTML();
+      document.getElementById("questX").onclick = () => { open = false; el.panel.hidden = true; };
+      return;
+    }
+    html += `<div class="qbar"><i style="width:${Math.round(ok * 100 / total)}%"></i></div>
       <div class="qnote">ติ๊กเองอัตโนมัติจากข้อมูลในเกม (เหรียญยิม, Pokédex, ทีม, แผนที่) แตะเควสเพื่อดูวิธีทำ</div>`;
     let ph = 0;
     Q.forEach((q, i) => {
@@ -146,7 +263,26 @@
   #questPanel .qm{margin-top:6px;padding:6px 12px;border-radius:10px;border:0;background:#8c7cf0;color:#fff;font:inherit;font-size:13px}
   #questToast{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 52px);z-index:100003;background:#1d1a2bf0;color:#ece8f6;
     border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.5;box-shadow:0 6px 24px #0009;border-left:4px solid #5fd3b5}
-  #questToast span{color:#b9b2d0;font-size:13px}`;
+  #questToast span{color:#b9b2d0;font-size:13px}
+  #questPanel .qtabs{display:flex;gap:6px}
+  #questPanel .qtabs button{padding:7px 14px;border-radius:12px;border:0;background:#2b2740;color:#ece8f6;font:inherit;font-size:14px;font-weight:600}
+  #questPanel .qtabs button.on{background:#8c7cf0;color:#fff}
+  #questPanel .tm{background:#24203a;border-radius:14px;padding:10px 12px;margin:10px 0}
+  #questPanel .tmh{font-size:15px;margin-bottom:6px}
+  #questPanel .tmh em{font-style:normal;font-size:11px;color:#9b94b3;border:1px solid #4a4466;border-radius:8px;padding:0 6px}
+  #questPanel .tms{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  #questPanel .tms div{background:#2e2948;border-radius:9px;padding:6px 8px;font-size:13px}
+  #questPanel .tms div i{font-style:normal;display:inline-block;width:18px;height:18px;line-height:18px;text-align:center;border-radius:50%;background:#4a4466;font-size:11px;margin-right:6px}
+  #questPanel .tms div.g{border-left:3px solid #5fd3b5}
+  #questPanel .tms div.w{border-left:3px solid #ffb454}
+  #questPanel .tms div.e{color:#6f6a86}
+  #questPanel .tms small{color:#9b94b3}
+  #questPanel .tmp{color:#c9b8ff;font-size:12px;margin-top:8px}
+  #questPanel .tmx{color:#ffb454;font-size:12px;margin-top:3px}
+  #questPanel .tmu{color:#9b94b3;font-size:12px;margin-top:8px}
+  #questPanel .tma{font-size:13px;margin-top:3px;color:#b9b2d0}
+  #questPanel .tma.y b{color:#5fd3b5}
+  #questPanel .tma.n b{color:#ef6b7b}`;
 
   function mount() {
     if (document.getElementById("questPill")) return;
@@ -156,6 +292,8 @@
     el = { pill: document.getElementById("questPill"), panel: document.getElementById("questPanel") };
     el.pill.onclick = () => { open = !open; el.panel.hidden = !open; render.scrolled = false; if (open) { try { check(); } catch (e) {} render(); } };
     el.panel.onclick = e => {
+      const tb = e.target.closest && e.target.closest("[data-tab]");
+      if (tb) { tab = tb.dataset.tab; render.scrolled = false; render(); return; }
       const m = e.target.closest && e.target.closest(".qm");
       if (m) { const i = +m.dataset.m; if (done[i]) delete done[i]; else done[i] = Date.now(); save(); render(); return; }
       const q = e.target.closest && e.target.closest(".q");
@@ -168,8 +306,10 @@
     init() {
       mount();
       const a = B(); if (a) a.loadMaps().catch(() => {});
+      if (!LEARN && a) fetch(a.base() + "learnsets.json").then(r => r.json()).then(j => { LEARN = j; }).catch(() => {});
       clearInterval(timer);
-      timer = setInterval(() => { try { if (check()) render(); } catch (e) {} }, 4000);
+      // every 1.5 s: quick enough to warn before the game's "learn a new move?" box is answered
+      timer = setInterval(() => { try { if (check()) render(); } catch (e) {} }, 1500);
     },
     stop() { clearInterval(timer); },
     _debug: { check, get done() { return done; }, Q },

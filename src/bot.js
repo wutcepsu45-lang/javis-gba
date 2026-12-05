@@ -612,7 +612,7 @@
     },
     stop: () => stop(),
     // read-only helpers for the quest log
-    api: { snap, u8, u16, u32, party: () => party(), where: () => where(), loadMaps, maps: () => MAPS, mapIdx: () => MAPIDX, ready: () => !!(gm() && gm().getState) },
+    api: { snap, u8, u16, u32, party: () => party(), where: () => where(), loadMaps, maps: () => MAPS, mapIdx: () => MAPIDX, ready: () => !!(gm() && gm().getState), species: id => SPECIES[id] || ("#" + id), move: id => MOVES[id] || ("#" + id), base: () => BASE },
     get running() { return running; },
     _debug: { snap, locate, mon, enemy, lead, inBattle, where, npcs, loadMaps, findPath, get MAPS() { return MAPS; }, get MAPIDX() { return MAPIDX; }, get addr() { return addr; } },
   };
